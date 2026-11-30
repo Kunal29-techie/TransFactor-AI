@@ -106,6 +106,16 @@ export default function Analysis() {
   const querySectionRef = useRef(null);
   const queryInputRef = useRef(null);
 
+  // Load preloaded dataset from Workspace if present
+  useEffect(() => {
+    const preloaded = sessionStorage.getItem('tf_preload_sequence');
+    if (preloaded) {
+      setInputMode('text');
+      setSequenceText(preloaded);
+      sessionStorage.removeItem('tf_preload_sequence');
+    }
+  }, []);
+
   // Smoothly scrolls to the name query section and focuses the search input
   const scrollToQuerySection = () => {
     setTimeout(() => {
