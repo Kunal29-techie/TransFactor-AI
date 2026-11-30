@@ -1,6 +1,30 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, EmailStr
 from typing import List, Optional, Dict, Any
 from datetime import datetime
+
+class UserRegisterRequest(BaseModel):
+    email: str
+    password: str
+    full_name: Optional[str] = None
+    institution: Optional[str] = None
+
+class UserLoginRequest(BaseModel):
+    email: str
+    password: str
+
+class UserOut(BaseModel):
+    id: int
+    email: str
+    full_name: Optional[str] = None
+    institution: Optional[str] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+class AuthResponse(BaseModel):
+    token: str
+    user: UserOut
 
 class SequenceResultOut(BaseModel):
     id: Optional[int] = None
@@ -25,6 +49,8 @@ class BatchJobOut(BaseModel):
     total_sequences: int
     processed_sequences: int
     created_at: datetime
+    user_email: Optional[str] = None
+    email_notified: Optional[bool] = False
     
     class Config:
         from_attributes = True
@@ -51,3 +77,4 @@ class FamilyQueryResponse(BaseModel):
 
 class DirectPredictRequest(BaseModel):
     fasta_text: str
+    email: Optional[str] = None

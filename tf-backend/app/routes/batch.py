@@ -1,17 +1,18 @@
 import os, shutil, uuid, io
-from typing import List
-from fastapi import APIRouter, Depends, UploadFile, File, BackgroundTasks, HTTPException
+from typing import List, Optional
+from fastapi import APIRouter, Depends, UploadFile, File, Form, BackgroundTasks, HTTPException
 from sqlalchemy.orm import Session
 from Bio import SeqIO
 
 from ..database import get_db, SessionLocal
-from ..models import BatchJob, SequenceResult
+from ..models import BatchJob, SequenceResult, User
 from ..schemas import (
     BatchJobOut, SequenceResultOut,
     FamilyQueryRequest, FamilyQueryResponse, FamilyQueryResultItem,
     DirectPredictRequest
 )
 from ..ml.inference import engine, get_family_database_info
+from ..email_service import send_job_completion_email
 
 router = APIRouter()
 
@@ -28,8 +29,16 @@ def process_batch_background(job_id: str, file_path: str):
         job.status = 'processing'
         db.commit()
 
+        tf_count = 0
+        family_counts = {}
+
         for idx, rec in enumerate(records, 1):
             pred = engine.predict_one(rec.id, str(rec.seq))
+            if pred['is_tf']:
+                tf_count += 1
+                fam = pred['family']
+                family_counts[fam] = family_counts.get(fam, 0) + 1
+
             result = SequenceResult(
                 job_id=job_id,
                 sequence_id=pred['sequence_id'],
@@ -48,6 +57,24 @@ def process_batch_background(job_id: str, file_path: str):
 
         job.status = 'completed'
         db.commit()
+
+        # Send completion notification if user_email is present
+        if job.user_email:
+            try:
+                sorted_fams = sorted(family_counts.keys(), key=lambda f: family_counts[f], reverse=True)
+                send_job_completion_email(
+                    to_email=job.user_email,
+                    job_id=job.id,
+                    filename=job.filename,
+                    total_sequences=len(records),
+                    tf_count=tf_count,
+                    top_families=sorted_fams
+                )
+                job.email_notified = True
+                db.commit()
+            except Exception as mail_err:
+                print(f"[Email Notification Warning] Failed to dispatch email for job {job_id}: {mail_err}")
+
     except Exception as e:
         print(f'[Worker Error] {e}')
         if job:
@@ -65,6 +92,7 @@ def process_batch_background(job_id: str, file_path: str):
 async def upload_fasta(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
+    email: Optional[str] = Form(None),
     db: Session = Depends(get_db)
 ):
     upload_dir = 'uploads'
@@ -79,12 +107,21 @@ async def upload_fasta(
     except:
         records_count = 0
 
+    clean_email = email.strip().lower() if email else None
+    user_id = None
+    if clean_email:
+        user_record = db.query(User).filter(User.email == clean_email).first()
+        if user_record:
+            user_id = user_record.id
+
     job = BatchJob(
         id=str(uuid.uuid4()),
         filename=file.filename,
         total_sequences=records_count,
         processed_sequences=0,
-        status='queued'
+        status='queued',
+        user_id=user_id,
+        user_email=clean_email
     )
     db.add(job)
     db.commit()
@@ -94,10 +131,11 @@ async def upload_fasta(
     return job
 
 @router.post('/predict-text')
-def predict_text(req: DirectPredictRequest):
+def predict_text(req: DirectPredictRequest, background_tasks: BackgroundTasks):
     """
     Direct synchronous prediction for pasted FASTA or raw sequence text.
-    Automatically handles genome/DNA sequences by converting to protein.
+    Automatically handles genome/mRNA/DNA sequences by converting to protein.
+    Also sends completion email notification if user email is provided.
     """
     raw_text = req.fasta_text.strip()
     if not raw_text:
@@ -112,9 +150,30 @@ def predict_text(req: DirectPredictRequest):
         records = [type('Record', (), {'id': 'User_Sequence_1', 'seq': raw_text})]
 
     results = []
+    tf_count = 0
+    family_counts = {}
+
     for r in records:
         pred = engine.predict_one(r.id, str(r.seq))
         results.append(pred)
+        if pred['is_tf']:
+            tf_count += 1
+            fam = pred['family']
+            family_counts[fam] = family_counts.get(fam, 0) + 1
+
+    # Send email notification if user email was provided
+    if req.email and req.email.strip():
+        user_email = req.email.strip().lower()
+        sorted_fams = sorted(family_counts.keys(), key=lambda f: family_counts[f], reverse=True)
+        background_tasks.add_task(
+            send_job_completion_email,
+            to_email=user_email,
+            job_id=str(uuid.uuid4()),
+            filename=f"Direct Text Analysis ({len(results)} seq)",
+            total_sequences=len(results),
+            tf_count=tf_count,
+            top_families=sorted_fams
+        )
 
     return results
 
@@ -149,13 +208,6 @@ def get_job_results(job_id: str, db: Session = Depends(get_db)):
 
 @router.post('/query-families', response_model=FamilyQueryResponse)
 def query_families(req: FamilyQueryRequest, db: Session = Depends(get_db)):
-    """
-    Answers whether one or more TF families are present in a batch or given sequences.
-    Returns:
-    - Yes/No statement
-    - Confidence percentage (0-100%)
-    - List of sequences where the family is present
-    """
     sequences = []
     if req.sequences:
         sequences = req.sequences
@@ -176,7 +228,6 @@ def query_families(req: FamilyQueryRequest, db: Session = Depends(get_db)):
             for r in job.sequence_results
         ]
     else:
-        # Fallback to the latest job
         latest_job = db.query(BatchJob).order_by(BatchJob.created_at.desc()).first()
         if latest_job:
             sequences = [
@@ -214,7 +265,6 @@ def query_families(req: FamilyQueryRequest, db: Session = Depends(get_db)):
                 })
 
         if matching:
-            # Sort matching sequences by family confidence descending
             matching.sort(key=lambda x: x['family_confidence'], reverse=True)
             max_conf = matching[0]['family_confidence']
             results.append(FamilyQueryResultItem(
@@ -241,8 +291,11 @@ def query_families(req: FamilyQueryRequest, db: Session = Depends(get_db)):
     )
 
 @router.get('/history')
-def get_batch_history(db: Session = Depends(get_db)):
-    jobs = db.query(BatchJob).order_by(BatchJob.created_at.desc()).all()
+def get_batch_history(email: Optional[str] = None, db: Session = Depends(get_db)):
+    query = db.query(BatchJob)
+    if email and email.strip():
+        query = query.filter(BatchJob.user_email == email.strip().lower())
+    jobs = query.order_by(BatchJob.created_at.desc()).all()
     out = []
     for j in jobs:
         out.append({
@@ -251,6 +304,8 @@ def get_batch_history(db: Session = Depends(get_db)):
             'total_sequences': j.total_sequences,
             'processed_sequences': j.processed_sequences,
             'status': j.status,
+            'user_email': j.user_email,
+            'email_notified': j.email_notified,
             'created_at': j.created_at.isoformat() if j.created_at else None,
             'results': [
                 {

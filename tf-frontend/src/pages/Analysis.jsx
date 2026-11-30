@@ -2,9 +2,10 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   UploadCloud, FileText, Play, CheckCircle2, XCircle, Search, Dna,
   Sparkles, Clock, ArrowRight, Tag, Filter, Copy, Check, X,
-  AlertCircle, ChevronDown, ChevronUp, RefreshCw, ExternalLink, Database, BookOpen, Download
+  AlertCircle, ChevronDown, ChevronUp, RefreshCw, ExternalLink, Database, BookOpen, Download, Bell
 } from 'lucide-react';
 import { API_BASE_URL } from '../config';
+import { useAuth } from '../context/AuthContext';
 
 const POPULAR_FAMILIES = [
   'WRKY', 'MYB', 'bHLH', 'NAC', 'AP2/ERF', 'bZIP', 'MADS', 'C2H2', 'GATA', 'HD-ZIP'
@@ -79,6 +80,7 @@ const getDbLinks = (family) => {
 };
 
 export default function Analysis() {
+  const { user } = useAuth();
   const [inputMode, setInputMode] = useState('upload'); // 'upload' | 'text'
   const [file, setFile] = useState(null);
   const [sequenceText, setSequenceText] = useState('');
@@ -91,6 +93,7 @@ export default function Analysis() {
   const [startTime, setStartTime] = useState(null);
   const [eta, setEta] = useState(null);
   const [copied, setCopied] = useState(false);
+  const [emailNotificationSent, setEmailNotificationSent] = useState(false);
 
   // Family / sequence query states
   const [familyInput, setFamilyInput] = useState('');
@@ -243,11 +246,15 @@ export default function Analysis() {
     setResults([]);
     setStartTime(Date.now());
     setEta(null);
+    setEmailNotificationSent(false);
 
     if (inputMode === 'upload') {
       setProgress({ current: 0, total: 0, percent: 0, status: 'Uploading FASTA file...' });
       const formData = new FormData();
       formData.append('file', file);
+      if (user?.email) {
+        formData.append('email', user.email);
+      }
 
       try {
         const res = await fetch(`${API_BASE_URL}/batch/upload`, {
@@ -275,12 +282,16 @@ export default function Analysis() {
         const res = await fetch(`${API_BASE_URL}/batch/predict-text`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ fasta_text: sequenceText }),
+          body: JSON.stringify({ 
+            fasta_text: sequenceText,
+            email: user?.email || null
+          }),
         });
         if (!res.ok) throw new Error('Prediction failed');
         const data = await res.json();
         setResults(data);
         setProgress({ current: data.length, total: data.length, percent: 100, status: 'Completed' });
+        setEmailNotificationSent(true);
         setLoading(false);
       } catch (err) {
         console.error(err);
@@ -337,6 +348,7 @@ export default function Analysis() {
       const res = await fetch(`${API_BASE_URL}/batch/results/${id}`);
       const data = await res.json();
       setResults(data);
+      setEmailNotificationSent(true);
       setLoading(false);
     } catch (err) {
       console.error(err);
@@ -661,8 +673,13 @@ GCGAGCATAACCATCCAAAGCCAAAGAGAGCTAGACGAGCTAAGTAA`
           </div>
         )}
 
-        {/* Start Analysis Button */}
-        <div style={{ marginTop: '24px', display: 'flex', justifyContent: 'flex-end' }}>
+        {/* Start Analysis Button & Email Notification Indicator */}
+        <div style={{ marginTop: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.825rem', color: '#059669', backgroundColor: '#ecfdf5', padding: '6px 14px', borderRadius: '20px', border: '1px solid #a7f3d0' }}>
+            <Bell size={14} />
+            <span>Job completion email will be delivered to: <strong>{user?.email || 'your email'}</strong></span>
+          </div>
+
           <button
             onClick={() => {
               startAnalysis();
@@ -697,6 +714,14 @@ GCGAGCATAACCATCCAAAGCCAAAGAGAGCTAGACGAGCTAAGTAA`
             )}
           </button>
         </div>
+
+        {/* Email Notification Success Banner */}
+        {emailNotificationSent && (
+          <div style={{ marginTop: '16px', display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 16px', borderRadius: '8px', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', fontSize: '0.85rem' }}>
+            <CheckCircle2 size={16} />
+            <span>Analysis finished! An automated summary notification email has been dispatched to <strong>{user?.email}</strong>.</span>
+          </div>
+        )}
 
         {/* Real-Time Progress Tracker */}
         {loading && (

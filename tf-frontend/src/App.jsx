@@ -1,6 +1,8 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import MainLayout from './components/MainLayout';
+import AuthScreen from './components/AuthScreen';
 import Dashboard from './pages/Dashboard';
 import Analysis from './pages/Analysis';
 import Workspace from './pages/Workspace';
@@ -8,7 +10,13 @@ import SequenceEditor from './pages/SequenceEditor';
 import ProjectHistory from './pages/ProjectHistory';
 import './App.css';
 
-function App() {
+function AuthenticatedApp() {
+  const { isAuthenticated } = useAuth();
+
+  if (!isAuthenticated) {
+    return <AuthScreen />;
+  }
+
   return (
     <BrowserRouter>
       <Routes>
@@ -22,6 +30,14 @@ function App() {
         </Route>
       </Routes>
     </BrowserRouter>
+  );
+}
+
+function App() {
+  return (
+    <AuthProvider>
+      <AuthenticatedApp />
+    </AuthProvider>
   );
 }
 
