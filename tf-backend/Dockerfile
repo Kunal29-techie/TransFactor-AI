@@ -14,6 +14,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+# Pre-download ESM2 weights at BUILD time (not runtime) so Render never
+# needs network access to Meta CDN when the container starts.
+# Weights are cached in the default torch hub cache dir (~/.cache/torch/hub).
+RUN python -c "\
+import torch, esm, os; \
+print('[Docker Build] Pre-downloading ESM2 weights...'); \
+model, alphabet = esm.pretrained.esm2_t12_35M_UR50D(); \
+print('[Docker Build] ESM2 weights downloaded and cached successfully.'); \
+"
+
 # Copy application files
 COPY . .
 
