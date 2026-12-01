@@ -6,7 +6,7 @@ app = modal.App("transfactor-ai-backend")
 
 # Build container image with dependencies and pre-cached ESM-2 weights
 image = (
-    modal.Image.debian_slim(python_version="3.10")
+    modal.Image.debian_slim(python_version="3.11")
     .apt_install("build-essential", "curl", "ca-certificates")
     .pip_install(
         "fastapi",
