@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { 
   FlaskConical, LayoutDashboard, FileEdit, History, Plus, 
-  BookOpen, HelpCircle, Bell, Settings, LogOut, User, Mail
+  Bell, LogOut, Mail
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -49,12 +49,6 @@ function MainLayout() {
               <Plus size={18} /> NEW ANALYSIS
             </button>
           </NavLink>
-          <div className="footer-link">
-            <BookOpen size={18} /> Documentation
-          </div>
-          <div className="footer-link">
-            <HelpCircle size={18} /> Support
-          </div>
         </div>
       </aside>
 
