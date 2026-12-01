@@ -38,6 +38,9 @@ function MainLayout() {
           <NavLink to="/history" className={({isActive}) => `nav-item ${isActive ? 'active' : ''}`}>
             <History size={18} /> Project History
           </NavLink>
+          <NavLink to="/contact" className={({isActive}) => `nav-item ${isActive ? 'active' : ''}`}>
+            <Mail size={18} /> Contact Us
+          </NavLink>
         </div>
 
         <div className="sidebar-footer">
@@ -66,6 +69,7 @@ function MainLayout() {
               <NavLink to="/" className={({isActive}) => `top-link ${isActive ? 'active' : ''}`}>Dashboard</NavLink>
               <NavLink to="/analysis" className={({isActive}) => `top-link ${location.pathname.includes('/analysis') ? 'active' : ''}`}>Analysis</NavLink>
               <NavLink to="/history" className={({isActive}) => `top-link ${isActive ? 'active' : ''}`}>History</NavLink>
+              <NavLink to="/contact" className={({isActive}) => `top-link ${isActive ? 'active' : ''}`}>Contact Us</NavLink>
             </div>
           </div>
           <div className="topbar-right" style={{ position: 'relative' }}>

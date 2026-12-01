@@ -8,6 +8,7 @@ import Analysis from './pages/Analysis';
 import Workspace from './pages/Workspace';
 import SequenceEditor from './pages/SequenceEditor';
 import ProjectHistory from './pages/ProjectHistory';
+import ContactUs from './pages/ContactUs';
 import './App.css';
 
 function AuthenticatedApp() {
@@ -26,6 +27,7 @@ function AuthenticatedApp() {
           <Route path="workspace" element={<Workspace />} />
           <Route path="editor" element={<SequenceEditor />} />
           <Route path="history" element={<ProjectHistory />} />
+          <Route path="contact" element={<ContactUs />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
